@@ -7,7 +7,8 @@
   const supportedMessages = new Set([
     'YUQUE_TABLE_INSPECT',
     'YUQUE_TABLE_CAPTURE',
-    'YUQUE_FETCH_DOC'
+    'YUQUE_FETCH_DOC',
+    'YUQUE_FETCH_FILE'
   ]);
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -18,21 +19,27 @@
     void (async () => {
       try {
         const page = await import(chrome.runtime.getURL('lib/table-page.js'));
-        const value =
-          message.type === 'YUQUE_TABLE_INSPECT'
-            ? page.inspectStructuredPage()
-            : message.type === 'YUQUE_FETCH_DOC'
-              ? await page.fetchPageDocument()
-              : await page.captureStructuredTable({
-                  onProgress(progressMessage) {
-                    void chrome.runtime
-                      .sendMessage({
-                        type: 'YUQUE_TABLE_PROGRESS',
-                        message: progressMessage
-                      })
-                      .catch(() => {});
-                  }
-                });
+        let value;
+        if (message.type === 'YUQUE_TABLE_INSPECT') {
+          value = page.inspectStructuredPage();
+        } else if (message.type === 'YUQUE_FETCH_DOC') {
+          value = await page.fetchPageDocument({
+            includeOrdinaryDoc: message.includeOrdinaryDoc === true
+          });
+        } else if (message.type === 'YUQUE_FETCH_FILE') {
+          value = await page.fetchPageFile({ url: message.url });
+        } else {
+          value = await page.captureStructuredTable({
+            onProgress(progressMessage) {
+              void chrome.runtime
+                .sendMessage({
+                  type: 'YUQUE_TABLE_PROGRESS',
+                  message: progressMessage
+                })
+                .catch(() => {});
+            }
+          });
+        }
         sendResponse({ ok: true, value });
       } catch (error) {
         sendResponse({

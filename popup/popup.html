@@ -36,19 +36,19 @@
       <section class="export-card" aria-labelledby="export-title">
         <h2 id="export-title">导出文档</h2>
         <fieldset id="document-export-options">
-          <legend class="sr-only">选择图片处理方式</legend>
+          <legend class="sr-only">选择图片和附件处理方式</legend>
           <label class="option">
             <input type="radio" name="export-mode" value="remote" checked>
             <span>
-              <strong>保持图片原地址</strong>
+              <strong>保持图片和附件原地址</strong>
               <small>导出单个 Markdown 文件</small>
             </span>
           </label>
           <label class="option">
             <input type="radio" name="export-mode" value="local">
             <span>
-              <strong>下载图片到本地</strong>
-              <small>导出 Markdown 和 images 的 ZIP</small>
+              <strong>下载图片和附件到本地</strong>
+              <small>导出 Markdown、images 和 attachments 的 ZIP</small>
             </span>
           </label>
         </fieldset>
@@ -75,8 +75,8 @@
       </section>
 
       <section id="permission-panel" class="permission-panel" hidden>
-        <h2>需要读取图片域名</h2>
-        <p>仅为本次图片本地化申请以下域名权限：</p>
+        <h2>需要读取图片和附件域名</h2>
+        <p>仅为本次图片和附件本地化申请以下域名权限：</p>
         <ul id="permission-origins"></ul>
         <button id="permission-button" class="button button-primary" type="button">
           授权并导出

@@ -15,7 +15,12 @@ import {
   normalizeRenderedRow,
   sampleLayoutRecords
 } from '../lib/table-page.js';
-import { fetchPageDocument } from '../lib/yuque-doc.js';
+import {
+  attachmentDownloadUrls,
+  fetchPageDocument,
+  fetchPageFile,
+  needsPageSessionFetch
+} from '../lib/yuque-doc.js';
 
 function fakeTab(textContent, selected = false) {
   return {
@@ -576,6 +581,154 @@ test('隔离世界也能从页面脚本读取 book_id 拉取表格', async () =>
   assert.match(calls[0], /\/api\/docs\/rs95wz5y2t1kq5ah\?book_id=36854900/);
   assert.equal(payload.type, 'Sheet');
   assert.equal(payload.format, 'lakesheet');
+});
+
+test('普通文档在需要附件时也能读取 lake 正文', async () => {
+  const encoded = encodeURIComponent(
+    JSON.stringify({
+      book: { id: 1 },
+      doc: {
+        type: 'Doc',
+        format: 'lake',
+        slug: 'ke4k99wza3rtgzgm',
+        title: 'AI报销-8月'
+      }
+    })
+  );
+  const doc = {
+    defaultView: {},
+    scripts: [
+      {
+        textContent: `window.appData = JSON.parse(decodeURIComponent("${encoded}"));`
+      }
+    ],
+    location: {
+      href: 'https://zhyk.yuque.com/udp6ee/dgp3vg/ke4k99wza3rtgzgm'
+    }
+  };
+
+  const payload = await fetchPageDocument({
+    doc,
+    includeOrdinaryDoc: true,
+    locationHref: doc.location.href,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            type: 'Doc',
+            format: 'lake',
+            body: '<card type="file" name="发票.pdf"></card>'
+          }
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      )
+  });
+
+  assert.equal(payload.type, 'Doc');
+  assert.match(payload.body, /发票\.pdf/);
+});
+
+test('普通文档接口失败时仍返回已嵌入的 lake 正文', async () => {
+  const encoded = encodeURIComponent(
+    JSON.stringify({
+      book: { id: 1 },
+      doc: {
+        type: 'Doc',
+        format: 'lake',
+        slug: 'ke4k99wza3rtgzgm',
+        title: 'AI报销-8月',
+        body: '<card type="inline" name="file" value="data:%7B%22name%22%3A%22发票.pdf%22%7D"></card>'
+      }
+    })
+  );
+  const doc = {
+    defaultView: {},
+    scripts: [
+      {
+        textContent: `window.appData = JSON.parse(decodeURIComponent("${encoded}"));`
+      }
+    ],
+    location: {
+      href: 'https://zhyk.yuque.com/udp6ee/dgp3vg/ke4k99wza3rtgzgm'
+    }
+  };
+
+  const payload = await fetchPageDocument({
+    doc,
+    includeOrdinaryDoc: true,
+    locationHref: doc.location.href,
+    fetchImpl: async () =>
+      new Response('unauthorized', {
+        status: 401,
+        headers: { 'content-type': 'text/plain' }
+      })
+  });
+
+  assert.equal(payload.type, 'Doc');
+  assert.match(payload.body, /发票\.pdf/);
+});
+
+test('语雀附件地址需要走页面登录态', () => {
+  assert.equal(
+    needsPageSessionFetch(
+      'https://zhyk.yuque.com/attachments/yuque/0/2026/jpeg/1/a.jpeg'
+    ),
+    true
+  );
+  assert.equal(
+    needsPageSessionFetch('https://cdn.nlark.com/yuque/0/2026/png/1/a.png'),
+    false
+  );
+  assert.deepEqual(
+    attachmentDownloadUrls(
+      'https://zhyk.yuque.com/attachments/yuque/0/a.jpeg'
+    ),
+    [
+      'https://zhyk.yuque.com/attachments/yuque/0/a.jpeg',
+      'https://zhyk.yuque.com/api/v2/attachments/yuque/0/a.jpeg'
+    ]
+  );
+});
+
+test('页面登录态下载附件，原地址 403 时回退 api/v2', async () => {
+  const calls = [];
+  const result = await fetchPageFile({
+    url: 'https://zhyk.yuque.com/attachments/yuque/0/a.jpeg',
+    locationHref: 'https://zhyk.yuque.com/udp6ee/dgp3vg/ke4k99wza3rtgzgm',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url.includes('/api/v2/attachments/')) {
+        return new Response(new Uint8Array([9, 8, 7]), {
+          headers: { 'content-type': 'image/jpeg' }
+        });
+      }
+      return new Response('forbidden', {
+        status: 403,
+        headers: { 'content-type': 'text/plain' }
+      });
+    }
+  });
+
+  assert.deepEqual(calls, [
+    'https://zhyk.yuque.com/attachments/yuque/0/a.jpeg',
+    'https://zhyk.yuque.com/api/v2/attachments/yuque/0/a.jpeg'
+  ]);
+  assert.equal(result.status, 200);
+  assert.equal(result.contentType, 'image/jpeg');
+  assert.equal(result.dataBase64, btoa('\t\b\u0007'));
+});
+
+test('拒绝从语雀页面拉取外部地址', async () => {
+  const result = await fetchPageFile({
+    url: 'https://evil.example/secret',
+    locationHref: 'https://zhyk.yuque.com/udp6ee/dgp3vg/doc',
+    fetchImpl: async () => {
+      throw new Error('should not fetch');
+    }
+  });
+
+  assert.equal(result.status, 0);
+  assert.match(result.message, /不支持的附件地址/);
 });
 
 test('没有稳定行号的分组和统计行不会被当作记录', () => {

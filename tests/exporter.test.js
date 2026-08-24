@@ -6,7 +6,9 @@ import {
   ExportError,
   fetchMarkdownText,
   fetchYuqueDocJson,
-  localizeImages
+  describeLocalization,
+  localizeImages,
+  rewriteAttachmentLabels
 } from '../lib/exporter.js';
 
 function response(body, options = {}) {
@@ -176,6 +178,104 @@ test('图片输出顺序不受网络完成顺序影响', async () => {
       ['images/image-001.gif', [1]],
       ['images/image-002.gif', [2]]
     ]
+  );
+});
+
+test('附件和图片一起本地化并保留原始文件名', async () => {
+  const source = [
+    '![图](https://img.test/a.png)',
+    '[褚同-135.80.pdf](https://www.yuque.com/attachments/yuque/0/2026/pdf/1/a.pdf)',
+    '[林智佳8月_199.jpg (376 kB)](https://cdn.nlark.com/yuque/0/2026/jpeg/1/b.jpg)'
+  ].join('\n');
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/a.png')) {
+      return response(new Uint8Array([1]), {
+        headers: { 'content-type': 'image/png' }
+      });
+    }
+    if (url.endsWith('.pdf')) {
+      return response(new Uint8Array([2]), {
+        headers: { 'content-type': 'application/pdf' }
+      });
+    }
+    return response(new Uint8Array([3]), {
+      headers: { 'content-type': 'image/jpeg' }
+    });
+  };
+
+  const result = await localizeImages(source, fetchImpl);
+
+  assert.equal(
+    result.markdown,
+    [
+      '![图](images/image-001.png)',
+      '[褚同-135.80.pdf](attachments/褚同-135.80.pdf)',
+      '[林智佳8月_199.jpg (376 kB)](attachments/林智佳8月_199.jpg)'
+    ].join('\n')
+  );
+  assert.deepEqual(
+    result.files.map(({ name, data }) => [name, [...data]]),
+    [
+      ['images/image-001.png', [1]],
+      ['attachments/褚同-135.80.pdf', [2]],
+      ['attachments/林智佳8月_199.jpg', [3]]
+    ]
+  );
+  assert.equal(result.imageSucceeded, 1);
+  assert.equal(result.attachmentSucceeded, 2);
+  assert.deepEqual(describeLocalization(result), {
+    kind: 'success',
+    message: '已导出 ZIP：1 张图片、2 个附件已保存到本地'
+  });
+});
+
+test('语雀 file 卡片会下载到 attachments 并改写 Markdown', async () => {
+  const source = [
+    '| 付款截图 | invoice |',
+    '| --- | --- |',
+    '| 林智佳8月_199.jpg (376 kB) | ![](https://cdn.nlark.com/yuque/0/2026/pdf/1/b.pdf#card=file&name=林智佳8月_199.pdf&size=60416) |'
+  ].join('\n');
+  const lake = `<card type="inline" name="file" value="data:${encodeURIComponent(
+    JSON.stringify({
+      src: '//cdn.nlark.com/yuque/0/2026/jpeg/1/a.jpg',
+      name: '林智佳8月_199.jpg',
+      size: 385024
+    })
+  )}"></card>`;
+  const fetchImpl = async (url) => {
+    if (url.includes('/a.jpg')) {
+      return response(new Uint8Array([9]), {
+        headers: { 'content-type': 'image/jpeg' }
+      });
+    }
+    return response(new Uint8Array([8]), {
+      headers: { 'content-type': 'application/pdf' }
+    });
+  };
+
+  const result = await localizeImages(source, fetchImpl, { extraHtml: lake });
+
+  assert.match(result.markdown, /\[林智佳8月_199\.jpg\]\(attachments\/林智佳8月_199\.jpg\)/);
+  assert.match(result.markdown, /\[林智佳8月_199\.pdf\]\(attachments\/林智佳8月_199\.pdf\)/);
+  assert.deepEqual(
+    result.attachments.map(({ name }) => name),
+    ['attachments/林智佳8月_199.pdf', 'attachments/林智佳8月_199.jpg']
+  );
+});
+
+test('已改写的附件链接不会被文件名再次包裹', () => {
+  assert.equal(
+    rewriteAttachmentLabels(
+      '[褚同-135.80.pdf](attachments/褚同-135.80.pdf)\n林智佳8月_199.jpg (376 kB)',
+      [
+        { text: '褚同-135.80.pdf', name: 'attachments/褚同-135.80.pdf' },
+        { text: '林智佳8月_199.jpg', name: 'attachments/林智佳8月_199.jpg' }
+      ]
+    ),
+    [
+      '[褚同-135.80.pdf](attachments/褚同-135.80.pdf)',
+      '[林智佳8月_199.jpg](attachments/林智佳8月_199.jpg)'
+    ].join('\n')
   );
 });
 

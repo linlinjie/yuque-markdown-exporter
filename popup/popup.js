@@ -88,9 +88,9 @@ async function installTableBridge(tabId) {
   });
 }
 
-async function sendTableMessage(tabId, type) {
+async function sendTableMessage(tabId, type, extra = {}) {
   await installTableBridge(tabId);
-  const response = await chrome.tabs.sendMessage(tabId, { type });
+  const response = await chrome.tabs.sendMessage(tabId, { type, ...extra });
   if (!response?.ok) {
     const error = new Error(
       response?.error?.message ?? '无法读取语雀表格页面'
@@ -117,8 +117,12 @@ const browser = {
     return sendTableMessage(tabId, 'YUQUE_TABLE_CAPTURE');
   },
 
-  fetchPageDocument(tabId) {
-    return sendTableMessage(tabId, 'YUQUE_FETCH_DOC');
+  fetchPageDocument(tabId, options = {}) {
+    return sendTableMessage(tabId, 'YUQUE_FETCH_DOC', options);
+  },
+
+  fetchPageFile(tabId, url) {
+    return sendTableMessage(tabId, 'YUQUE_FETCH_FILE', { url });
   },
 
   openTab(url) {

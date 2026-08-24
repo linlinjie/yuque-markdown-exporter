@@ -44,7 +44,8 @@ function createHarness({
     ]
   },
   captureError,
-  pageDocument
+  pageDocument,
+  pageFiles
 } = {}) {
   const state = {
     page: undefined,
@@ -58,6 +59,7 @@ function createHarness({
     inspectionCalls: [],
     captureCalls: [],
     fetchDocCalls: [],
+    fileFetches: [],
     previews: [],
     captureProgress: []
   };
@@ -104,6 +106,14 @@ function createHarness({
     async fetchPageDocument(tabId) {
       state.fetchDocCalls.push(tabId);
       return pageDocument;
+    },
+    async fetchPageFile(tabId, url) {
+      state.fileFetches.push({ tabId, url });
+      return (
+        pageFiles?.[url] ?? {
+          status: 403
+        }
+      );
     },
     async openGeneratedMarkdown(preview) {
       state.previews.push(preview);
@@ -495,6 +505,45 @@ test('保持原地址模式直接下载 Markdown', async () => {
   assert.equal(await state.downloads[0].blob.text(), '# 需求');
 });
 
+test('本地化模式会把附件域名一并列入授权列表', async () => {
+  const { controller, state } = createHarness({
+    fetchImpl: async () =>
+      markdownResponse(
+        '[发票.pdf](https://www.yuque.com/attachments/yuque/0/a.pdf)'
+      )
+  });
+  await controller.initialize();
+
+  await controller.startExport('local');
+
+  assert.deepEqual(state.permission, ['https://www.yuque.com/*']);
+  assert.deepEqual(state.downloads, []);
+});
+
+test('本地化模式会从 lake 正文收集附件域名', async () => {
+  const value = `data:${encodeURIComponent(
+    JSON.stringify({
+      src: 'https://cdn.nlark.com/yuque/0/2026/pdf/1/a.pdf',
+      name: '发票.pdf'
+    })
+  )}`;
+  const { controller, state } = createHarness({
+    fetchImpl: async () =>
+      markdownResponse('| 发票 |\n| --- |\n| 发票.pdf (59 kB) |'),
+    pageDocument: {
+      type: 'Doc',
+      format: 'lake',
+      body: `<card type="inline" name="file" value="${value}"></card>`
+    }
+  });
+  await controller.initialize();
+
+  await controller.startExport('local');
+
+  assert.deepEqual(state.permission, ['https://cdn.nlark.com/*']);
+  assert.deepEqual(state.downloads, []);
+});
+
 test('本地化模式先展示精确图片域名且不立即申请权限', async () => {
   const { controller, state } = createHarness({
     fetchImpl: async () =>
@@ -540,7 +589,37 @@ test('用户拒绝图片权限时不生成文件', async () => {
   assert.deepEqual(state.permissionRequests, [['https://cdn.test/*']]);
   assert.deepEqual(state.downloads, []);
   assert.equal(state.statuses.at(-1).kind, 'warning');
-  assert.match(state.statuses.at(-1).message, /保持图片原地址/);
+  assert.match(state.statuses.at(-1).message, /保持图片和附件原地址/);
+});
+
+test('语雀附件走页面登录态下载并写入 ZIP', async () => {
+  const attachment =
+    'https://zhyk.yuque.com/attachments/yuque/0/2026/jpeg/1/a.jpeg';
+  const { controller, state } = createHarness({
+    fetchImpl: async (url) => {
+      if (String(url).includes('/markdown?')) {
+        return markdownResponse(`[林智佳8月_199.jpg](${attachment})`);
+      }
+      throw new Error(`popup should not fetch ${url}`);
+    },
+    pageFiles: {
+      [attachment]: {
+        status: 200,
+        contentType: 'image/jpeg',
+        dataBase64: btoa('\x01\x02\x03')
+      }
+    }
+  });
+  await controller.initialize();
+  await controller.startExport('local');
+  await controller.grantAndContinue();
+
+  assert.deepEqual(state.fileFetches, [{ tabId: 42, url: attachment }]);
+  assert.equal(state.downloads[0].filename, '季度需求.zip');
+  assert.deepEqual(state.statuses.at(-1), {
+    kind: 'success',
+    message: '已导出 ZIP：1 个附件已保存到本地'
+  });
 });
 
 test('授权后生成包含本地图片的 ZIP 并报告部分失败', async () => {

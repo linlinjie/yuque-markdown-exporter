@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  inferAttachmentExtension,
   inferImageExtension,
-  sanitizeFilename
+  sanitizeAttachmentFilename,
+  sanitizeFilename,
+  stripAttachmentSizeLabel,
+  uniqueAttachmentName
 } from '../lib/filename.js';
 
 test('文件名移除跨平台非法字符和结尾点号', () => {
@@ -42,4 +46,35 @@ test('缺少可用 Content-Type 时从 URL 推断扩展名', () => {
     '.webp'
   );
   assert.equal(inferImageExtension('application/octet-stream', 'bad url'), '.bin');
+});
+
+test('去掉附件显示名里的体积标注', () => {
+  assert.equal(stripAttachmentSizeLabel('林智佳8月_199.jpg (376 kB)'), '林智佳8月_199.jpg');
+  assert.equal(stripAttachmentSizeLabel('褚同-135.80.pdf（95 kB）'), '褚同-135.80.pdf');
+  assert.equal(stripAttachmentSizeLabel('说明.docx'), '说明.docx');
+});
+
+test('附件文件名保留扩展名并去掉非法字符', () => {
+  assert.equal(
+    sanitizeAttachmentFilename('林智佳8月_199.jpg (376 kB)'),
+    '林智佳8月_199.jpg'
+  );
+  assert.equal(sanitizeAttachmentFilename('发票:/?.pdf'), '发票.pdf');
+});
+
+test('Content-Type 优先决定附件扩展名', () => {
+  assert.equal(
+    inferAttachmentExtension('application/pdf', 'https://x.test/file', '发票'),
+    '.pdf'
+  );
+  assert.equal(
+    inferAttachmentExtension('', 'https://x.test/a.PNG?download=1', ''),
+    '.png'
+  );
+});
+
+test('重复附件名自动编号', () => {
+  const used = new Set();
+  assert.equal(uniqueAttachmentName('发票.pdf', used), '发票.pdf');
+  assert.equal(uniqueAttachmentName('发票.pdf', used), '发票 (2).pdf');
 });
