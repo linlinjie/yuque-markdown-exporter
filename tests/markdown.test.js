@@ -5,6 +5,7 @@ import {
   extractRemoteAttachmentUrls,
   extractRemoteAttachments,
   extractRemoteImageUrls,
+  mapAttachmentTableColumns,
   rewriteRemoteAttachmentUrls,
   rewriteRemoteImageUrls
 } from '../lib/markdown.js';
@@ -200,4 +201,104 @@ test('只改写映射中成功下载的附件并保留原格式', () => {
       '<a class="file" href="attachments/c.pdf">c.pdf</a>'
     ].join('\n')
   );
+});
+
+test('含空格或括号的本地附件路径用尖括号包起来以免拆断链接', () => {
+  assert.equal(
+    rewriteRemoteAttachmentUrls(
+      '[invoice.pdf](https://www.yuque.com/attachments/yuque/0/a.pdf)',
+      new Map([
+        [
+          'https://www.yuque.com/attachments/yuque/0/a.pdf',
+          'attachments/invoice/invoice (2).pdf'
+        ]
+      ])
+    ),
+    '[invoice.pdf](<attachments/invoice/invoice (2).pdf>)'
+  );
+});
+
+test('Markdown 表格单元格里的附件映射到列名', () => {
+  const source = [
+    '[说明.docx](https://www.yuque.com/attachments/yuque/0/note.docx)',
+    '',
+    '| 姓名 | 付款截图 | invoice |',
+    '| --- | --- | --- |',
+    '| 杜鑫 | [杜鑫-199.jpg](https://www.yuque.com/attachments/yuque/0/a.jpg) | [杜鑫.pdf](https://www.yuque.com/attachments/yuque/0/a.pdf) |',
+    '| 林智佳 | [林智佳8月_199.jpg](https://www.yuque.com/attachments/yuque/0/b.jpg) | |'
+  ].join('\n');
+
+  assert.deepEqual(
+    Object.fromEntries(mapAttachmentTableColumns(source)),
+    {
+      'https://www.yuque.com/attachments/yuque/0/a.jpg': '付款截图',
+      'https://www.yuque.com/attachments/yuque/0/a.pdf': 'invoice',
+      'https://www.yuque.com/attachments/yuque/0/b.jpg': '付款截图'
+    }
+  );
+});
+
+test('HTML 表格单元格里的附件也映射到列名', () => {
+  const html = `
+<table>
+  <tr><th>付款截图</th><th>invoice</th></tr>
+  <tr>
+    <td><a href="https://www.yuque.com/attachments/yuque/0/a.jpg">杜鑫-199.jpg</a></td>
+    <td><a href="https://www.yuque.com/attachments/yuque/0/a.pdf">invoice.pdf</a></td>
+  </tr>
+</table>
+[说明.docx](https://www.yuque.com/attachments/yuque/0/note.docx)
+`;
+
+  assert.deepEqual(
+    Object.fromEntries(mapAttachmentTableColumns('', html)),
+    {
+      'https://www.yuque.com/attachments/yuque/0/a.jpg': '付款截图',
+      'https://www.yuque.com/attachments/yuque/0/a.pdf': 'invoice'
+    }
+  );
+});
+
+test('Markdown 表格单元格里的图片也映射到列名', () => {
+  const source = [
+    '![封面](https://cdn.nlark.com/yuque/0/cover.png)',
+    '',
+    '| 付款截图 | 备注 |',
+    '| --- | --- |',
+    '| ![杜鑫-199.jpg](https://cdn.nlark.com/yuque/0/a.jpg) | 文字 |'
+  ].join('\n');
+
+  const columns = mapAttachmentTableColumns(source);
+  assert.equal(columns.get('https://cdn.nlark.com/yuque/0/a.jpg'), '付款截图');
+  assert.equal(columns.has('https://cdn.nlark.com/yuque/0/cover.png'), false);
+});
+
+test('HTML 表格单元格里的图片也映射到列名', () => {
+  const html = `
+<table>
+  <tr><th>付款截图</th><th>备注</th></tr>
+  <tr>
+    <td><img src="https://cdn.nlark.com/yuque/0/a.jpg" alt="杜鑫-199.jpg"></td>
+    <td>文字</td>
+  </tr>
+</table>
+![封面](https://cdn.nlark.com/yuque/0/cover.png)
+`;
+
+  const columns = mapAttachmentTableColumns('', html);
+  assert.equal(columns.get('https://cdn.nlark.com/yuque/0/a.jpg'), '付款截图');
+  assert.equal(columns.has('https://cdn.nlark.com/yuque/0/cover.png'), false);
+});
+
+test('代码块里的表格不会参与列名映射', () => {
+  const source = [
+    '```',
+    '| 付款截图 |',
+    '| --- |',
+    '| [杜鑫-199.jpg](https://www.yuque.com/attachments/yuque/0/a.jpg) |',
+    '```',
+    '[杜鑫-199.jpg](https://www.yuque.com/attachments/yuque/0/a.jpg)'
+  ].join('\n');
+
+  assert.deepEqual(Object.fromEntries(mapAttachmentTableColumns(source)), {});
 });

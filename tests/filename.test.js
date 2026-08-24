@@ -5,6 +5,7 @@ import {
   inferAttachmentExtension,
   inferImageExtension,
   sanitizeAttachmentFilename,
+  sanitizeDirName,
   sanitizeFilename,
   stripAttachmentSizeLabel,
   uniqueAttachmentName
@@ -77,4 +78,22 @@ test('重复附件名自动编号', () => {
   const used = new Set();
   assert.equal(uniqueAttachmentName('发票.pdf', used), '发票.pdf');
   assert.equal(uniqueAttachmentName('发票.pdf', used), '发票 (2).pdf');
+});
+
+test('目录名去掉路径分隔符，空值不回退成文档名', () => {
+  assert.equal(sanitizeDirName('付款截图'), '付款截图');
+  assert.equal(sanitizeDirName('invoice'), 'invoice');
+  assert.equal(sanitizeDirName('a/b:c'), 'abc');
+  assert.equal(sanitizeDirName('  ...  '), '');
+  assert.equal(sanitizeDirName('con'), '_con');
+});
+
+test('不同目录下的同名附件互不影响编号', () => {
+  const used = new Set();
+  assert.equal(uniqueAttachmentName('付款截图/a.jpg', used), '付款截图/a.jpg');
+  assert.equal(uniqueAttachmentName('invoice/a.jpg', used), 'invoice/a.jpg');
+  assert.equal(
+    uniqueAttachmentName('付款截图/a.jpg', used),
+    '付款截图/a (2).jpg'
+  );
 });

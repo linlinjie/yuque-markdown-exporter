@@ -256,10 +256,112 @@ test('语雀 file 卡片会下载到 attachments 并改写 Markdown', async () =
   const result = await localizeImages(source, fetchImpl, { extraHtml: lake });
 
   assert.match(result.markdown, /\[林智佳8月_199\.jpg\]\(attachments\/林智佳8月_199\.jpg\)/);
-  assert.match(result.markdown, /\[林智佳8月_199\.pdf\]\(attachments\/林智佳8月_199\.pdf\)/);
+  assert.match(
+    result.markdown,
+    /\[林智佳8月_199\.pdf\]\(attachments\/invoice\/林智佳8月_199\.pdf\)/
+  );
   assert.deepEqual(
     result.attachments.map(({ name }) => name),
-    ['attachments/林智佳8月_199.pdf', 'attachments/林智佳8月_199.jpg']
+    [
+      'attachments/invoice/林智佳8月_199.pdf',
+      'attachments/林智佳8月_199.jpg'
+    ]
+  );
+});
+
+test('表格附件按列名分目录，表格外附件仍放 attachments 根目录', async () => {
+  const source = [
+    '[会议纪要.docx](https://www.yuque.com/attachments/yuque/0/note.docx)',
+    '',
+    '| 付款截图 | invoice |',
+    '| --- | --- |',
+    '| [杜鑫-199.jpg](https://www.yuque.com/attachments/yuque/0/a.jpg) | [杜鑫.pdf](https://www.yuque.com/attachments/yuque/0/a.pdf) |',
+    '| [林智佳8月_199.jpg](https://www.yuque.com/attachments/yuque/0/b.jpg) | |'
+  ].join('\n');
+  const fetchImpl = async (url) => {
+    const kind = url.endsWith('.pdf')
+      ? 'application/pdf'
+      : url.endsWith('.docx')
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'image/jpeg';
+    return response(new Uint8Array([1]), { headers: { 'content-type': kind } });
+  };
+
+  const result = await localizeImages(source, fetchImpl);
+
+  assert.deepEqual(
+    result.attachments.map(({ name }) => name),
+    [
+      'attachments/会议纪要.docx',
+      'attachments/付款截图/杜鑫-199.jpg',
+      'attachments/invoice/杜鑫.pdf',
+      'attachments/付款截图/林智佳8月_199.jpg'
+    ]
+  );
+  assert.match(result.markdown, /\]\(attachments\/会议纪要\.docx\)/);
+  assert.match(result.markdown, /\]\(attachments\/付款截图\/杜鑫-199\.jpg\)/);
+  assert.match(result.markdown, /\]\(attachments\/invoice\/杜鑫\.pdf\)/);
+});
+
+test('表格图片按列名分目录，表格外图片仍放 images 根目录', async () => {
+  const source = [
+    '![封面](https://img.test/cover.png)',
+    '',
+    '| 付款截图 | invoice |',
+    '| --- | --- |',
+    '| ![杜鑫-199.jpg](https://img.test/a.jpg) | ![发票](https://img.test/b.png) |'
+  ].join('\n');
+  const fetchImpl = async (url) => {
+    const kind = url.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    return response(new Uint8Array([1]), { headers: { 'content-type': kind } });
+  };
+
+  const result = await localizeImages(source, fetchImpl);
+
+  assert.deepEqual(
+    result.images.map(({ name }) => name),
+    [
+      'images/image-001.png',
+      'images/付款截图/image-001.jpg',
+      'images/invoice/image-001.png'
+    ]
+  );
+  assert.equal(
+    result.markdown,
+    [
+      '![封面](images/image-001.png)',
+      '',
+      '| 付款截图 | invoice |',
+      '| --- | --- |',
+      '| ![杜鑫-199.jpg](images/付款截图/image-001.jpg) | ![发票](images/invoice/image-001.png) |'
+    ].join('\n')
+  );
+});
+
+test('同名附件编号后 Markdown 链接仍可被预览识别', async () => {
+  const source = [
+    '| invoice |',
+    '| --- |',
+    '| [invoice.pdf](https://www.yuque.com/attachments/yuque/0/a.pdf) |',
+    '| [invoice.pdf](https://www.yuque.com/attachments/yuque/0/b.pdf) |'
+  ].join('\n');
+  const fetchImpl = async () =>
+    response(new Uint8Array([1]), { headers: { 'content-type': 'application/pdf' } });
+
+  const result = await localizeImages(source, fetchImpl);
+
+  assert.deepEqual(
+    result.attachments.map(({ name }) => name),
+    ['attachments/invoice/invoice.pdf', 'attachments/invoice/invoice (2).pdf']
+  );
+  assert.equal(
+    result.markdown,
+    [
+      '| invoice |',
+      '| --- |',
+      '| [invoice.pdf](attachments/invoice/invoice.pdf) |',
+      '| [invoice.pdf](<attachments/invoice/invoice (2).pdf>) |'
+    ].join('\n')
   );
 });
 
@@ -276,6 +378,15 @@ test('已改写的附件链接不会被文件名再次包裹', () => {
       '[褚同-135.80.pdf](attachments/褚同-135.80.pdf)',
       '[林智佳8月_199.jpg](attachments/林智佳8月_199.jpg)'
     ].join('\n')
+  );
+});
+
+test('标签改写时带括号的路径也会包进尖括号', () => {
+  assert.equal(
+    rewriteAttachmentLabels('invoice (1).pdf (95 kB)', [
+      { text: 'invoice (1).pdf', name: 'attachments/invoice/invoice (1).pdf' }
+    ]),
+    '[invoice (1).pdf](<attachments/invoice/invoice (1).pdf>)'
   );
 });
 
