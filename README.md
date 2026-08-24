@@ -87,6 +87,18 @@ npm test
 
 自动化测试覆盖 URL 识别、文件名、图片和附件解析与改写、错误处理、图片和附件本地化、ZIP32 结构、表格 JSON 解析、表格格式化、虚拟滚动去重、冲突和超时保护、弹窗工作流、本地预览安全性及扩展包完整性。
 
+### 发布到 GitHub
+
+`github.com` 的 git HTTPS 在本机经常 SSL/HTTP2 失败。脚本默认走本地代理 `http://127.0.0.1:7897`，git 使用 HTTP/1.1；推送失败时改用 `api.github.com` 快进 `main`、打标签并上传 zip。不要把功能分支的 upstream 设成 `origin/master`，也不要 `--force` 推送 `main`。
+
+```bash
+scripts/release.sh
+scripts/release.sh --pack-only
+scripts/release.sh --no-proxy
+```
+
+版本号读 `package.json` / `manifest.json`（必须一致）。zip 只包含运行文件，不会打进 `tests/`、`docs/`、`.git`。凭据来自 `git credential fill`，不会打印 token。
+
 ## 已知限制
 
 - 不支持知识库批量导出和定时同步。
